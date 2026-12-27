@@ -92,6 +92,14 @@ h1{font-size:18px; margin:0 0 12px}
   max-width:260px; z-index:10; box-shadow:0 2px 8px rgba(0,0,0,.15)}
 #wl-suggest div{padding:6px 10px; font-size:13px; cursor:pointer}
 #wl-suggest div:hover{background:var(--bg)}
+
+.proj-group{font-size:12px; color:var(--muted); margin:16px 0 6px; text-transform:none}
+.proj-card{border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:8px; cursor:pointer}
+.pc-title{font-weight:600}
+.pc-bar{height:4px; background:var(--border); border-radius:2px; margin-top:6px}
+.pc-bar div{height:100%; background:var(--accent); border-radius:2px}
+.pc-pct, .pc-links{color:var(--muted); font-size:11px; margin-top:3px}
+#ed-projectstatus{background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; font-size:12px; padding:3px 6px}
 .empty{color:var(--muted); text-align:center; padding:40px 0; font-size:13px}
 #theme-toggle{position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:10px;
   background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text);
@@ -126,6 +134,12 @@ h1{font-size:18px; margin:0 0 12px}
           <option value="project">Projekt</option>
           <option value="archive">Archiv</option>
         </select>
+        <select id="ed-projectstatus" style="display:none">
+          <option value="idea">Nápad / K domyšlení</option>
+          <option value="in_progress">Rozpracováno</option>
+          <option value="waiting">Čeká</option>
+          <option value="done">Hotovo</option>
+        </select>
         <button onclick="SB.togglePreview()" id="ed-toggle">Náhled</button>
         <button class="del" onclick="SB.deleteNote()">Smazat</button>
       </div>
@@ -137,7 +151,8 @@ h1{font-size:18px; margin:0 0 12px}
 
     <section class="view" id="view-projects">
       <h1>Projekty (PARA)</h1>
-      <div class="empty">Projekty přijdou v kroku 4</div>
+      <div id="projects-board"></div>
+      <button class="fab" id="fab-new-project" onclick="SB.createNewProject()">+</button>
     </section>
 
   </div>
@@ -291,6 +306,7 @@ const SB = (() => {
     const navBtn = document.querySelector(`#nav button[data-view="${name}"]`);
     if(navBtn) navBtn.classList.add('active');
     if(name==='notes') renderNotesList();
+    if(name==='projects') renderProjectsBoard();
   }
 
   /* ===== UI: Inbox ===== */
@@ -325,7 +341,7 @@ const SB = (() => {
 
   async function renderNotesList(){
     const all = await queryAll();
-    const notes = all.filter(i => i.paraCategory !== 'inbox')
+    const notes = all.filter(i => i.paraCategory !== 'inbox' && i.paraCategory !== 'project')
       .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
     const list = document.getElementById('notes-list');
     if(!notes.length){ list.innerHTML = '<div class="empty">Zatím žádné poznámky</div>'; return; }
@@ -347,6 +363,8 @@ const SB = (() => {
     currentEditId = id;
     document.getElementById('ed-title').value = it.title || '';
     document.getElementById('ed-cat').value = it.paraCategory;
+    document.getElementById('ed-projectstatus').value = it.projectStatus || 'idea';
+    toggleProjectStatusField(it.paraCategory);
     document.getElementById('ed-content').value = it.content || '';
     document.getElementById('ed-content').style.display = '';
     document.getElementById('ed-preview').style.display = 'none';
@@ -406,10 +424,12 @@ const SB = (() => {
 
   async function saveCurrentNote(){
     if(!currentEditId) return;
+    const cat = document.getElementById('ed-cat').value;
     await updateItem(currentEditId, {
       title: document.getElementById('ed-title').value,
       content: document.getElementById('ed-content').value,
-      paraCategory: document.getElementById('ed-cat').value
+      paraCategory: cat,
+      projectStatus: cat==='project' ? document.getElementById('ed-projectstatus').value : null
     });
   }
 
@@ -435,6 +455,46 @@ const SB = (() => {
     await deleteItem(currentEditId);
     currentEditId = null;
     switchView('notes');
+  }
+
+  /* ===== PARA Projekty ===== */
+  const PS_ORDER = ['idea','in_progress','waiting','done'];
+  const PS_LABEL = {idea:'Nápad / K domyšlení', in_progress:'Rozpracováno', waiting:'Čeká', done:'Hotovo'};
+
+  function projectProgress(content){
+    const lines = (content||'').split('\n');
+    const checks = lines.filter(l=>/^- \[(x|X| )\]/.test(l));
+    const done = checks.filter(l=>/^- \[(x|X)\]/.test(l)).length;
+    return {total: checks.length, done, pct: checks.length ? Math.round(done/checks.length*100) : 0};
+  }
+
+  function projectCardHtml(p){
+    const pr = projectProgress(p.content);
+    return `<div class="proj-card" onclick="SB.openEditor('${p.id}')">
+      <div class="pc-title">${escapeHtml(p.title||'(bez názvu)')}</div>
+      ${pr.total ? `<div class="pc-bar"><div style="width:${pr.pct}%"></div></div><div class="pc-pct">${pr.pct}% (${pr.done}/${pr.total})</div>` : ''}
+      <div class="pc-links">${(p.links||[]).length} odkaz(y)</div>
+    </div>`;
+  }
+
+  async function renderProjectsBoard(){
+    const all = await queryAll();
+    const projects = all.filter(i=>i.paraCategory==='project');
+    const board = document.getElementById('projects-board');
+    board.innerHTML = PS_ORDER.map(st=>{
+      const items = projects.filter(p=>(p.projectStatus||'idea')===st);
+      return `<h2 class="proj-group">${PS_LABEL[st]} (${items.length})</h2>` +
+        (items.length ? items.map(projectCardHtml).join('') : '<div class="empty">—</div>');
+    }).join('');
+  }
+
+  async function createNewProject(){
+    const it = await addItem({title:'Nový projekt', content:'', paraCategory:'project', projectStatus:'idea'});
+    openEditor(it.id);
+  }
+
+  function toggleProjectStatusField(cat){
+    document.getElementById('ed-projectstatus').style.display = cat==='project' ? '' : 'none';
   }
 
   /* ---- [[ ]] autocomplete ---- */
@@ -521,7 +581,11 @@ const SB = (() => {
     let saveTimer;
     const debouncedSave = ()=>{ clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrentNote, 500); };
     document.getElementById('ed-title').addEventListener('input', debouncedSave);
-    document.getElementById('ed-cat').addEventListener('change', saveCurrentNote);
+    document.getElementById('ed-cat').addEventListener('change', ()=>{
+      toggleProjectStatusField(document.getElementById('ed-cat').value);
+      saveCurrentNote();
+    });
+    document.getElementById('ed-projectstatus').addEventListener('change', saveCurrentNote);
     document.getElementById('ed-content').addEventListener('input', ()=>{ debouncedSave(); handleContentInput(); });
 
     registerSW();
@@ -548,7 +612,7 @@ const SB = (() => {
   }
 
   return { init, toggleTheme, switchView, removeInboxItem, cycleTask, convertItem,
-    createNewNote, openEditor, togglePreview, toggleCheckbox, openWikilink, deleteNote,
+    createNewNote, createNewProject, openEditor, togglePreview, toggleCheckbox, openWikilink, deleteNote,
     addItem, updateItem, getItem, deleteItem, queryByCategory, Sync };
 })();
 
