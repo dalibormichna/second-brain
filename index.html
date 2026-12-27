@@ -109,6 +109,14 @@ h1{font-size:18px; margin:0 0 12px}
 #graph-svg text{fill:var(--text); font-size:4px; cursor:pointer}
 #graph-svg circle.cat-project{fill:#c99a3a}
 #graph-svg circle.cat-area{fill:#4a7ba6}
+
+#cmdk-overlay{position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:30;
+  display:none; align-items:flex-start; justify-content:center; padding-top:12vh}
+#cmdk-panel{background:var(--surface); border-radius:10px; width:90%; max-width:480px;
+  padding:12px; max-height:65vh; display:flex; flex-direction:column; border:1px solid var(--border)}
+#cmdk-input{width:100%; padding:9px 12px; border:1px solid var(--border); border-radius:8px;
+  background:var(--bg); color:var(--text); font-size:15px}
+#cmdk-results{overflow-y:auto; margin-top:8px}
 .empty{color:var(--muted); text-align:center; padding:40px 0; font-size:13px}
 #theme-toggle{position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:10px;
   background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text);
@@ -131,8 +139,14 @@ h1{font-size:18px; margin:0 0 12px}
     <section class="view" id="view-notes">
       <div class="view-header">
         <h1>Poznámky</h1>
-        <button onclick="SB.switchView('graph')">Graf</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <button onclick="SB.switchView('graph')">Graf</button>
+          <button onclick="SB.exportJSON()">Export JSON</button>
+          <button onclick="SB.exportMarkdownZip()">Export ZIP</button>
+          <button onclick="document.getElementById('import-file').click()">Import</button>
+        </div>
       </div>
+      <input type="file" id="import-file" accept="application/json" style="display:none">
       <div id="notes-list"></div>
       <button class="fab" id="fab-new" onclick="SB.createNewNote()">+</button>
     </section>
@@ -182,7 +196,15 @@ h1{font-size:18px; margin:0 0 12px}
   <button data-view="inbox" class="active"><span class="ic">📥</span>Inbox</button>
   <button data-view="notes"><span class="ic">📝</span>Notes</button>
   <button data-view="projects"><span class="ic">📁</span>Projects</button>
+  <button onclick="SB.openCommandPalette()"><span class="ic">🔍</span>Hledat</button>
 </nav>
+
+<div id="cmdk-overlay">
+  <div id="cmdk-panel">
+    <input id="cmdk-input" placeholder="Hledat (Ctrl/Cmd+K)…" />
+    <div id="cmdk-results"></div>
+  </div>
+</div>
 
 <script>
 /* ===== SB: Second Brain core ===== */
@@ -571,6 +593,85 @@ const SB = (() => {
     svg.innerHTML = svgHtml;
   }
 
+  /* ===== Export / Import ===== */
+  function downloadBlob(blob, filename){
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  }
+  const dateStamp = () => new Date().toISOString().slice(0,10);
+
+  async function exportJSON(){
+    const all = await queryAll();
+    downloadBlob(new Blob([JSON.stringify(all,null,2)],{type:'application/json'}),
+      `second-brain-backup-${dateStamp()}.json`);
+  }
+
+  async function importJSON(file){
+    let data;
+    try{ data = JSON.parse(await file.text()); } catch{ alert('Neplatný soubor zálohy'); return; }
+    for(const item of data){
+      await new Promise((res,rej)=>{
+        const r = tx('items','readwrite').put(item); // put = vlož nebo přepiš podle id
+        r.onsuccess = res; r.onerror = e=>rej(e.target.error);
+      });
+    }
+    renderInbox(); renderNotesList(); renderProjectsBoard();
+    alert(`Import dokončen: ${data.length} položek`);
+  }
+
+  function loadScript(src){
+    return new Promise((res,rej)=>{
+      const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function exportMarkdownZip(){
+    if(!window.JSZip) await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+    const all = await queryAll();
+    const zip = new JSZip();
+    const used = new Set();
+    all.forEach(it=>{
+      let name = (it.title || it.content.slice(0,30) || it.id).replace(/[\\/:*?"<>|]/g,'_').trim() || it.id;
+      while(used.has(name)) name += '_' + it.id.slice(0,4);
+      used.add(name);
+      const fm = `---\nid: ${it.id}\ncategory: ${it.paraCategory}\nstatus: ${it.projectStatus||''}\ntags: ${(it.tags||[]).join(', ')}\ncreated: ${it.createdAt}\n---\n\n`;
+      zip.file(name + '.md', fm + it.content);
+    });
+    downloadBlob(await zip.generateAsync({type:'blob'}), `second-brain-markdown-${dateStamp()}.zip`);
+  }
+
+  /* ===== Command Palette (Ctrl/Cmd+K) ===== */
+  function openCommandPalette(){
+    document.getElementById('cmdk-overlay').style.display = 'flex';
+    const input = document.getElementById('cmdk-input');
+    input.value = ''; input.focus();
+    renderCmdkResults('');
+  }
+  function closeCommandPalette(){ document.getElementById('cmdk-overlay').style.display = 'none'; }
+
+  async function renderCmdkResults(q){
+    const all = await queryAll();
+    const ql = q.toLowerCase();
+    const matches = (!ql ? all : all.filter(i =>
+      (i.title||'').toLowerCase().includes(ql) ||
+      (i.content||'').toLowerCase().includes(ql) ||
+      (i.tags||[]).some(t=>t.toLowerCase().includes(ql))
+    )).slice(0,30);
+    const box = document.getElementById('cmdk-results');
+    box.innerHTML = matches.length ? matches.map(m => `
+      <div class="note-row" onclick="SB.cmdkSelect('${m.id}','${m.paraCategory}')">
+        <span class="nt">${escapeHtml(m.title || m.content.slice(0,40) || '(bez názvu)')}</span>
+        <span class="ntags">${CAT_LABEL[m.paraCategory] || 'Inbox'}</span>
+      </div>`).join('') : '<div class="empty">Nic nenalezeno</div>';
+  }
+
+  function cmdkSelect(id, cat){
+    closeCommandPalette();
+    if(cat === 'inbox') switchView('inbox'); else openEditor(id);
+  }
+
   /* ---- [[ ]] autocomplete ---- */
   async function handleContentInput(){
     const ta = document.getElementById('ed-content');
@@ -646,7 +747,7 @@ const SB = (() => {
         renderInbox();
       }
     });
-    document.querySelectorAll('#nav button').forEach(b=>{
+    document.querySelectorAll('#nav button[data-view]').forEach(b=>{
       b.addEventListener('click', ()=>switchView(b.dataset.view));
     });
     renderInbox();
@@ -661,6 +762,19 @@ const SB = (() => {
     });
     document.getElementById('ed-projectstatus').addEventListener('change', saveCurrentNote);
     document.getElementById('ed-content').addEventListener('input', ()=>{ debouncedSave(); handleContentInput(); });
+
+    document.getElementById('import-file').addEventListener('change', e=>{
+      if(e.target.files[0]) importJSON(e.target.files[0]);
+      e.target.value = '';
+    });
+    document.getElementById('cmdk-input').addEventListener('input', e=>renderCmdkResults(e.target.value));
+    document.getElementById('cmdk-overlay').addEventListener('click', e=>{
+      if(e.target.id === 'cmdk-overlay') closeCommandPalette();
+    });
+    document.addEventListener('keydown', e=>{
+      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); openCommandPalette(); }
+      if(e.key === 'Escape') closeCommandPalette();
+    });
 
     registerSW();
   }
@@ -687,6 +801,7 @@ const SB = (() => {
 
   return { init, toggleTheme, switchView, removeInboxItem, cycleTask, convertItem,
     createNewNote, createNewProject, openEditor, togglePreview, toggleCheckbox, openWikilink, deleteNote,
+    exportJSON, exportMarkdownZip, openCommandPalette, cmdkSelect,
     addItem, updateItem, getItem, deleteItem, queryByCategory, Sync };
 })();
 
