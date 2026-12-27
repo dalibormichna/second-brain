@@ -60,6 +60,11 @@ h1{font-size:18px; margin:0 0 12px}
   font-size:11px; padding:3px 6px; margin-left:4px;
 }
 .ib-item button.del{color:var(--danger); border-color:var(--danger)}
+.ib-item .actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; margin-top:4px}
+.badge{font-size:10px; padding:2px 6px; border-radius:10px; border:1px solid var(--accent); color:var(--accent)}
+.badge.TODO{border-color:var(--muted); color:var(--muted)}
+.badge.DOING{border-color:#c99a3a; color:#c99a3a}
+.badge.DONE{border-color:var(--accent); color:var(--accent)}
 .empty{color:var(--muted); text-align:center; padding:40px 0; font-size:13px}
 #theme-toggle{position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:10px;
   background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text);
@@ -230,10 +235,17 @@ const SB = (() => {
     if(!items.length){ list.innerHTML = '<div class="empty">Inbox je prázdný</div>'; return; }
     list.innerHTML = items.map(it => `
       <div class="ib-item" data-id="${it.id}">
-        <div class="t">${escapeHtml(it.content)}</div>
+        <div class="t">${escapeHtml(it.content)}
+          ${it.taskState ? `<span class="badge ${it.taskState}">${it.taskState}</span>` : ''}
+        </div>
         <div>
           <div class="ts">${new Date(it.createdAt).toLocaleString('cs-CZ',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>
-          <button class="del" onclick="SB.removeInboxItem('${it.id}')">Smazat</button>
+          <div class="actions">
+            <button onclick="SB.cycleTask('${it.id}')">${it.taskState ? 'Úkol →' : 'Jako úkol'}</button>
+            <button onclick="SB.convertItem('${it.id}','resource')">→ Poznámka</button>
+            <button onclick="SB.convertItem('${it.id}','project')">→ Projekt</button>
+            <button class="del" onclick="SB.removeInboxItem('${it.id}')">Smazat</button>
+          </div>
         </div>
       </div>`).join('');
   }
@@ -241,6 +253,24 @@ const SB = (() => {
   function escapeHtml(s){ return s.replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
   async function removeInboxItem(id){ await deleteItem(id); renderInbox(); }
+
+  const TASK_CYCLE = {TODO:'DOING', DOING:'DONE', DONE:null};
+
+  async function cycleTask(id){
+    const it = await getItem(id);
+    const next = it.taskState ? TASK_CYCLE[it.taskState] : 'TODO';
+    await updateItem(id, {taskState: next});
+    renderInbox();
+  }
+
+  async function convertItem(id, targetCategory){
+    const it = await getItem(id);
+    const title = it.content.split('\n')[0].slice(0,60);
+    const patch = {paraCategory: targetCategory, title};
+    if(targetCategory === 'project') patch.projectStatus = 'idea';
+    await updateItem(id, patch);
+    renderInbox();
+  }
 
   function toggleTheme(){
     const root = document.documentElement;
@@ -283,7 +313,7 @@ const SB = (() => {
     }
   }
 
-  return { init, toggleTheme, removeInboxItem, addItem, updateItem, getItem, deleteItem, queryByCategory, Sync };
+  return { init, toggleTheme, removeInboxItem, cycleTask, convertItem, addItem, updateItem, getItem, deleteItem, queryByCategory, Sync };
 })();
 
 SB.init();
