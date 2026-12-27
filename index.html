@@ -1,24 +1,292 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="cs">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Second-brain-pwa</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-    <style>body{background-color:#1a202c;color:#cbd5e0}.header-bg{background-color:#3d4852}.btn-primary{background-color:#6574cd;border-color:#6574cd}.btn-primary:hover{background-color:#4c51bf;border-color:#4c51bf}</style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Second Brain</title>
+<style>
+:root{
+  --bg:#f7f6f3; --surface:#fff; --text:#1c1b1a; --muted:#8a8782;
+  --accent:#3a5a40; --border:#e4e1db; --danger:#b3493f;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15140f; --surface:#1f1e18; --text:#e9e6de; --muted:#7a776f;
+    --accent:#7fae8a; --border:#2d2b24; --danger:#d97f76;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15140f; --surface:#1f1e18; --text:#e9e6de; --muted:#7a776f;
+  --accent:#7fae8a; --border:#2d2b24; --danger:#d97f76;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  display:flex; flex-direction:column;
+}
+#app{flex:1; display:flex; min-height:0}
+#views{flex:1; overflow-y:auto; padding:16px; max-width:640px; margin:0 auto; width:100%}
+nav#nav{
+  display:flex; border-top:1px solid var(--border); background:var(--surface);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+nav#nav button{
+  flex:1; background:none; border:none; color:var(--muted); padding:10px 4px;
+  font-size:12px; display:flex; flex-direction:column; align-items:center; gap:2px;
+}
+nav#nav button.active{color:var(--accent)}
+nav#nav .ic{font-size:18px}
+h1{font-size:18px; margin:0 0 12px}
+.view{display:none}
+.view.active{display:block}
+#ib-input{
+  width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px;
+  background:var(--surface); color:var(--text); font-size:15px;
+}
+.ib-item{
+  display:flex; gap:10px; align-items:flex-start; padding:10px 0;
+  border-bottom:1px solid var(--border);
+}
+.ib-item .t{flex:1; white-space:pre-wrap; word-break:break-word}
+.ib-item .ts{color:var(--muted); font-size:11px}
+.ib-item button{
+  background:none; border:1px solid var(--border); border-radius:6px; color:var(--muted);
+  font-size:11px; padding:3px 6px; margin-left:4px;
+}
+.ib-item button.del{color:var(--danger); border-color:var(--danger)}
+.empty{color:var(--muted); text-align:center; padding:40px 0; font-size:13px}
+#theme-toggle{position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:10px;
+  background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text);
+  padding:4px 8px; font-size:12px}
+</style>
 </head>
-<body class="font-sans leading-normal tracking-normal text-white">
-<div x-data="app" x-init="init()">
-<header class="header-bg shadow-md"><div class="container mx-auto px-6 py-3 flex justify-between items-center"><h1 class="text-xl font-bold">Second-brain-pwa</h1><button @click="addCategoryModal=true" class="btn-primary text-white px-3 py-1 rounded-full">Přidat Kategorii</button></div></header>
-<main class="container mx-auto px-6 py-8">
-<div x-show="addCategoryModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50"><div class="bg-gray-800 p-6 rounded-lg shadow-md w-full max-w-sm"><h2 class="text-xl font-bold mb-4">Přidat Kategorii</h2><input x-model="newCategoryName" type="text" placeholder="Název kategorie" class="w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-white mb-4"><button @click="addCategory" class="btn-primary text-white px-3 py-1 rounded-full">Přidat</button><button @click="addCategoryModal=false" class="text-gray-300 hover:text-white px-3 py-1 rounded-full ml-2">Zrušit</button></div></div>
-<div x-show="addNoteModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50"><div class="bg-gray-800 p-6 rounded-lg shadow-md w-full max-w-sm"><h2 class="text-xl font-bold mb-4">Přidat Poznámku</h2><input x-model="newNote.title" type="text" placeholder="Název poznámky" class="w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-white mb-4"><textarea x-model="newNote.content" placeholder="Obsah poznámky" class="w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-white mb-4 h-32"></textarea><select x-model="newNote.categoryId" class="w-full px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-white mb-4"><option value="" disabled selected>Vyberte kategorii</option><template x-for="(category, index) in categories" :key="index"><option :value="category.id" x-text="category.name"></option></template></select><button @click="addNote" class="btn-primary text-white px-3 py-1 rounded-full">Přidat</button><button @click="addNoteModal=false" class="text-gray-300 hover:text-white px-3 py-1 rounded-full ml-2">Zrušit</button></div></div>
-<section class="bg-gray-800 shadow-md rounded-lg p-6 mb-6"><h2 class="text-xl font-bold mb-4">Dobrý den</h2><p>Vítejte v aplikaci Second-brain-pwa. Zde můžete spravovat vaše kategorie a poznámky.</p></section>
-<section class="bg-gray-800 shadow-md rounded-lg p-6 mb-6"><h2 class="text-xl font-bold mb-4">Kategorie</h2><div class="grid grid-cols-1 md:grid-cols-3 gap-4"><template x-for="(category, index) in categories" :key="index"><div class="bg-gray-700 p-4 rounded-lg shadow-sm flex items-center justify-between"><p x-text="category.name"></p><button @click="deleteCategory(category.id)" class="text-red-500 hover:text-red-600">Odstranit</button></div></template></div></section>
-<section class="bg-gray-800 shadow-md rounded-lg p-6 mb-6"><h2 class="text-xl font-bold mb-4">Poznámky</h2><button @click="addNoteModal=true" class="btn-primary text-white px-3 py-1 rounded-full mb-4">Přidat Poznámku</button><div class="grid grid-cols-1 md:grid-cols-2 gap-4"><template x-for="(note, index) in notes" :key="index"><div class="bg-gray-700 p-4 rounded-lg shadow-sm flex items-center justify-between"><div><p class="font-semibold" x-text="note.title"></p><p x-text="note.content"></p><p class="text-gray-500">Kategorie: <span x-text="getCategoryName(note.categoryId)"></span></p></div><button @click="deleteNote(note.id)" class="text-red-500 hover:text-red-600">Odstranit</button></div></template></div></section>
-</main>
-<footer class="bg-gray-800 text-white py-4"><div class="container mx-auto px-6 text-center">&copy; 2026 Second-brain-pwa. v1.05 Všechna práva vyhrazena.</div></footer>
-<script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
-<script>document.addEventListener('alpine:init',()=>{Alpine.data('app',()=>({addCategoryModal:!1,addNoteModal:!1,newCategoryName:'',newNote:{id:Date.now(),title:'',content:'',categoryId:''},categories:[],notes:[],init(){this.categories=JSON.parse(localStorage.getItem('categories'))||[];this.notes=JSON.parse(localStorage.getItem('notes'))||[]},addCategory(){if(this.newCategoryName.trim()){const e={id:Date.now(),name:this.newCategoryName};this.categories.push(e);localStorage.setItem('categories',JSON.stringify(this.categories));this.newCategoryName='';this.addCategoryModal=!1}},deleteCategory(e){this.categories=this.categories.filter(t=>t.id!==e);this.notes=this.notes.filter(t=>t.categoryId!==e);localStorage.setItem('categories',JSON.stringify(this.categories));localStorage.setItem('notes',JSON.stringify(this.notes))},addNote(){if(this.newNote.title.trim()&&this.newNote.content.trim()&&this.newNote.categoryId){const e={id:Date.now(),title:this.newNote.title,content:this.newNote.content,categoryId:parseInt(this.newNote.categoryId)};this.notes.push(e);localStorage.setItem('notes',JSON.stringify(this.notes));this.newNote={id:Date.now(),title:'',content:'',categoryId:''};this.addNoteModal=!1}},deleteNote(e){this.notes=this.notes.filter(t=>t.id!==e);localStorage.setItem('notes',JSON.stringify(this.notes))},getCategoryName(e){const t=this.categories.find(t=>t.id===e);return t?t.name:'Nedefinováno'}}))})</script>
+<body>
+
+<button id="theme-toggle" onclick="SB.toggleTheme()">◐</button>
+
+<div id="app">
+  <div id="views">
+
+    <section class="view active" id="view-inbox">
+      <h1>Inbox</h1>
+      <input id="ib-input" placeholder="Rychlý zápis… (Enter)" />
+      <div id="ib-list"></div>
+    </section>
+
+    <section class="view" id="view-notes">
+      <h1>Poznámky</h1>
+      <div class="empty">Editor přijde v kroku 3</div>
+    </section>
+
+    <section class="view" id="view-projects">
+      <h1>Projekty (PARA)</h1>
+      <div class="empty">Projekty přijdou v kroku 4</div>
+    </section>
+
+  </div>
+</div>
+
+<nav id="nav">
+  <button data-view="inbox" class="active"><span class="ic">📥</span>Inbox</button>
+  <button data-view="notes"><span class="ic">📝</span>Notes</button>
+  <button data-view="projects"><span class="ic">📁</span>Projects</button>
+</nav>
+
+<script>
+/* ===== SB: Second Brain core ===== */
+const SB = (() => {
+  const DB_NAME = 'sb_db', DB_VER = 1;
+  let db;
+
+  // --- datový model: id,title,content,paraCategory,projectStatus,tags,links,createdAt,updatedAt
+  // --- + _syncStatus/_remoteId/_deleted rezervováno pro budoucí Firestore sync (krok 6+)
+
+  function openDB(){
+    return new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, DB_VER);
+      r.onupgradeneeded = e => {
+        const d = e.target.result;
+        if(!d.objectStoreNames.contains('items')){
+          const s = d.createObjectStore('items', {keyPath:'id'});
+          s.createIndex('paraCategory','paraCategory');
+          s.createIndex('projectStatus','projectStatus');
+          s.createIndex('tags','tags',{multiEntry:true});
+          s.createIndex('updatedAt','updatedAt');
+        }
+        if(!d.objectStoreNames.contains('meta')){
+          d.createObjectStore('meta', {keyPath:'key'}); // sync stav, nastavení
+        }
+      };
+      r.onsuccess = e => res(e.target.result);
+      r.onerror = e => rej(e.target.error);
+    });
+  }
+
+  function tx(store, mode='readonly'){ return db.transaction(store, mode).objectStore(store); }
+
+  function uuid(){
+    return crypto.randomUUID ? crypto.randomUUID() :
+      'xxxx-xxxx-4xxx-yxxx'.replace(/[xy]/g, c=>{
+        const r = Math.random()*16|0, v = c=='x'?r:(r&0x3|0x8);
+        return v.toString(16);
+      });
+  }
+
+  // parser pro [[links]] a #tags – použije editor v kroku 3
+  function parseContent(text){
+    const links = [...text.matchAll(/\[\[([^\]]+)\]\]/g)].map(m=>m[1]);
+    const tags  = [...text.matchAll(/#([\w\-]+)/g)].map(m=>m[1]);
+    return {links, tags};
+  }
+
+  async function addItem(partial){
+    const now = new Date().toISOString();
+    const {links, tags} = parseContent(partial.content || '');
+    const item = {
+      id: uuid(),
+      title: partial.title || '',
+      content: partial.content || '',
+      paraCategory: partial.paraCategory || 'inbox',
+      projectStatus: partial.projectStatus || null,
+      tags, links,
+      createdAt: now, updatedAt: now,
+      _syncStatus: 'local', _remoteId: null, _deleted: false
+    };
+    await new Promise((res,rej)=>{
+      const r = tx('items','readwrite').add(item);
+      r.onsuccess = res; r.onerror = e=>rej(e.target.error);
+    });
+    return item;
+  }
+
+  async function updateItem(id, patch){
+    const cur = await getItem(id);
+    if(!cur) return;
+    const merged = {...cur, ...patch, updatedAt: new Date().toISOString(), _syncStatus:'local'};
+    if(patch.content !== undefined){
+      const {links, tags} = parseContent(patch.content);
+      merged.links = links; merged.tags = tags;
+    }
+    await new Promise((res,rej)=>{
+      const r = tx('items','readwrite').put(merged);
+      r.onsuccess = res; r.onerror = e=>rej(e.target.error);
+    });
+    return merged;
+  }
+
+  function getItem(id){
+    return new Promise((res,rej)=>{
+      const r = tx('items').get(id);
+      r.onsuccess = e=>res(e.target.result); r.onerror = e=>rej(e.target.error);
+    });
+  }
+
+  function deleteItem(id){
+    return new Promise((res,rej)=>{
+      const r = tx('items','readwrite').delete(id);
+      r.onsuccess = res; r.onerror = e=>rej(e.target.error);
+    });
+  }
+
+  function queryByCategory(cat){
+    return new Promise((res,rej)=>{
+      const out = [];
+      const r = tx('items').index('paraCategory').openCursor(IDBKeyRange.only(cat));
+      r.onsuccess = e=>{
+        const c = e.target.result;
+        if(c){ out.push(c.value); c.continue(); } else res(out.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)));
+      };
+      r.onerror = e=>rej(e.target.error);
+    });
+  }
+
+  /* ===== Firebase sync stub – reálná implementace v pozdějším kroku ===== */
+  const Sync = {
+    config: null, // sem přijde firebaseConfig při zapojení
+    enabled: false,
+    async init(firebaseConfig){ this.config = firebaseConfig; /* TODO: initializeApp + Firestore */ },
+    async push(item){ /* TODO: zapsat item do Firestore, nastavit _remoteId/_syncStatus='synced' */ },
+    async pull(){ /* TODO: stáhnout změny z Firestore, merge do IndexedDB */ },
+  };
+
+  /* ===== UI: navigace ===== */
+  function switchView(name){
+    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+    document.querySelectorAll('#nav button').forEach(b=>b.classList.remove('active'));
+    document.getElementById('view-'+name).classList.add('active');
+    document.querySelector(`#nav button[data-view="${name}"]`).classList.add('active');
+  }
+
+  /* ===== UI: Inbox ===== */
+  async function renderInbox(){
+    const items = await queryByCategory('inbox');
+    const list = document.getElementById('ib-list');
+    if(!items.length){ list.innerHTML = '<div class="empty">Inbox je prázdný</div>'; return; }
+    list.innerHTML = items.map(it => `
+      <div class="ib-item" data-id="${it.id}">
+        <div class="t">${escapeHtml(it.content)}</div>
+        <div>
+          <div class="ts">${new Date(it.createdAt).toLocaleString('cs-CZ',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>
+          <button class="del" onclick="SB.removeInboxItem('${it.id}')">Smazat</button>
+        </div>
+      </div>`).join('');
+  }
+
+  function escapeHtml(s){ return s.replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+  async function removeInboxItem(id){ await deleteItem(id); renderInbox(); }
+
+  function toggleTheme(){
+    const root = document.documentElement;
+    root.setAttribute('data-theme', root.getAttribute('data-theme')==='dark' ? 'light' : 'dark');
+  }
+
+  async function init(){
+    db = await openDB();
+    document.getElementById('ib-input').addEventListener('keydown', async e=>{
+      if(e.key==='Enter' && e.target.value.trim()){
+        await addItem({content: e.target.value.trim(), paraCategory:'inbox'});
+        e.target.value = '';
+        renderInbox();
+      }
+    });
+    document.querySelectorAll('#nav button').forEach(b=>{
+      b.addEventListener('click', ()=>switchView(b.dataset.view));
+    });
+    renderInbox();
+    registerSW();
+  }
+
+  function registerSW(){
+    // Service Worker inline přes Blob – základní offline cache shellu
+    const swCode = `
+      const CACHE='sb-v1';
+      self.addEventListener('install', e=>self.skipWaiting());
+      self.addEventListener('activate', e=>self.clients.claim());
+      self.addEventListener('fetch', e=>{
+        e.respondWith(
+          caches.match(e.request).then(r=> r || fetch(e.request).then(res=>{
+            caches.open(CACHE).then(c=>c.put(e.request, res.clone()));
+            return res;
+          }).catch(()=>caches.match('/')))
+        );
+      });`;
+    const blob = new Blob([swCode], {type:'application/javascript'});
+    if('serviceWorker' in navigator){
+      navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(()=>{});
+    }
+  }
+
+  return { init, toggleTheme, removeInboxItem, addItem, updateItem, getItem, deleteItem, queryByCategory, Sync };
+})();
+
+SB.init();
+</script>
 </body>
 </html>
