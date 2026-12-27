@@ -100,6 +100,15 @@ h1{font-size:18px; margin:0 0 12px}
 .pc-bar div{height:100%; background:var(--accent); border-radius:2px}
 .pc-pct, .pc-links{color:var(--muted); font-size:11px; margin-top:3px}
 #ed-projectstatus{background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; font-size:12px; padding:3px 6px}
+
+.view-header{display:flex; justify-content:space-between; align-items:center}
+.view-header button{background:none; border:1px solid var(--border); border-radius:6px; color:var(--text); padding:5px 10px; font-size:12px}
+#graph-svg{width:100%; height:70vh; touch-action:none}
+#graph-svg line{stroke:var(--border); stroke-width:1}
+#graph-svg circle{fill:var(--accent); cursor:pointer}
+#graph-svg text{fill:var(--text); font-size:4px; cursor:pointer}
+#graph-svg circle.cat-project{fill:#c99a3a}
+#graph-svg circle.cat-area{fill:#4a7ba6}
 .empty{color:var(--muted); text-align:center; padding:40px 0; font-size:13px}
 #theme-toggle{position:fixed; top:calc(10px + env(safe-area-inset-top,0px)); right:10px;
   background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text);
@@ -120,9 +129,20 @@ h1{font-size:18px; margin:0 0 12px}
     </section>
 
     <section class="view" id="view-notes">
-      <h1>Poznámky</h1>
+      <div class="view-header">
+        <h1>Poznámky</h1>
+        <button onclick="SB.switchView('graph')">Graf</button>
+      </div>
       <div id="notes-list"></div>
       <button class="fab" id="fab-new" onclick="SB.createNewNote()">+</button>
+    </section>
+
+    <section class="view" id="view-graph">
+      <div class="view-header">
+        <h1>Graf vazeb</h1>
+        <button onclick="SB.switchView('notes')">← Zpět</button>
+      </div>
+      <svg id="graph-svg" viewBox="0 0 300 300"></svg>
     </section>
 
     <section class="view" id="view-editor">
@@ -307,6 +327,7 @@ const SB = (() => {
     if(navBtn) navBtn.classList.add('active');
     if(name==='notes') renderNotesList();
     if(name==='projects') renderProjectsBoard();
+    if(name==='graph') renderGraph();
   }
 
   /* ===== UI: Inbox ===== */
@@ -495,6 +516,59 @@ const SB = (() => {
 
   function toggleProjectStatusField(cat){
     document.getElementById('ed-projectstatus').style.display = cat==='project' ? '' : 'none';
+  }
+
+  /* ===== Graph View (vlastní jednoduchá force simulace, bez knihovny) ===== */
+  function layoutGraph(nodes, edges, iter=250){
+    const W=300,H=300;
+    nodes.forEach(n=>{ n.x=Math.random()*W; n.y=Math.random()*H; n.vx=0; n.vy=0; });
+    const idx = {}; nodes.forEach((n,i)=>idx[n.id]=i);
+    for(let k=0;k<iter;k++){
+      for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++){
+        const dx=nodes[i].x-nodes[j].x, dy=nodes[i].y-nodes[j].y;
+        const d=Math.sqrt(dx*dx+dy*dy)||0.01, f=500/(d*d);
+        const fx=dx/d*f, fy=dy/d*f;
+        nodes[i].vx+=fx; nodes[i].vy+=fy; nodes[j].vx-=fx; nodes[j].vy-=fy;
+      }
+      edges.forEach(e=>{
+        const a=nodes[idx[e.a]], b=nodes[idx[e.b]]; if(!a||!b) return;
+        const dx=b.x-a.x, dy=b.y-a.y, d=Math.sqrt(dx*dx+dy*dy)||0.01, f=(d-70)*0.02;
+        const fx=dx/d*f, fy=dy/d*f;
+        a.vx+=fx; a.vy+=fy; b.vx-=fx; b.vy-=fy;
+      });
+      nodes.forEach(n=>{
+        n.vx += (W/2-n.x)*0.002; n.vy += (H/2-n.y)*0.002;
+        n.x += n.vx*0.1; n.y += n.vy*0.1; n.vx*=0.85; n.vy*=0.85;
+      });
+    }
+    return nodes;
+  }
+
+  async function renderGraph(){
+    const all = await queryAll();
+    const items = all.filter(i=>i.paraCategory!=='inbox' && i.title);
+    const titleOf = id => (items.find(i=>i.id===id)||{}).title;
+    const edges = [];
+    items.forEach(i=>{
+      (i.links||[]).forEach(linkTitle=>{
+        const target = items.find(t=>t.title.toLowerCase()===linkTitle.toLowerCase());
+        if(target && target.id!==i.id) edges.push({a:i.id, b:target.id});
+      });
+    });
+    const svg = document.getElementById('graph-svg');
+    if(!items.length){ svg.innerHTML = ''; return; }
+    const nodes = layoutGraph(items.map(i=>({id:i.id, title:i.title, cat:i.paraCategory})), edges);
+    const nodeById = {}; nodes.forEach(n=>nodeById[n.id]=n);
+    let svgHtml = edges.map(e=>{
+      const a=nodeById[e.a], b=nodeById[e.b]; if(!a||!b) return '';
+      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+    }).join('');
+    svgHtml += nodes.map(n=>`
+      <g onclick="SB.openEditor('${n.id}')">
+        <circle class="cat-${n.cat}" cx="${n.x}" cy="${n.y}" r="4"/>
+        <text x="${n.x+5}" y="${n.y+1.5}">${escapeHtml(n.title.slice(0,20))}</text>
+      </g>`).join('');
+    svg.innerHTML = svgHtml;
   }
 
   /* ---- [[ ]] autocomplete ---- */
